@@ -156,7 +156,7 @@ button{-webkit-appearance:none;appearance:none}
      ------------------------------------------------------------------ */
   var CONFIG_URL = "config.json";
   var MANIFEST_URL = "items.json";
-  var APP_VERSION = "2.0.0";
+  var APP_VERSION = "2.1.0";
   var WEAR_MAX = 3;              // most T-shirt picks
   var TEST_COUNT = 3;            // test mode uses the first 3 items
   var SUBJECT = "from car and motorcycle companies";   // said only while every item's group is one of SUBJECT_GROUPS
@@ -564,7 +564,7 @@ button{-webkit-appearance:none;appearance:none}
       TEST ? el("p", { class: "note", text: "Test mode: " + plural(n, "logo") + " only, and this run is marked as a test." }) : null,
       PREVIEW ? el("p", { class: "note", id: "preview", text: "Preview: answers are not being sent" }) : null,
       form,
-      el("p", { class: "small", text: "Your name, age range, job and scores go to " + OWNER + " only. Nobody else sees them, and you won't see anyone else's." }));
+      el("p", { class: "small", text: "Your name, age range, job and scores go to " + OWNER + " and an assistant. They are never published, and you won't see anyone else's. The page also notes your phone type and how long each logo took." }));
     mount(el("main", { class: "screen" }, body, el("div", { class: "foot" }, startBtn)), title);
   }
 
@@ -752,19 +752,16 @@ button{-webkit-appearance:none;appearance:none}
       order: st.order.slice(), scores: scores, times_ms: times, wear: st.wear.slice(), names: names, app_version: APP_VERSION };
   }
   /* One POST. The body is JSON sent as text/plain, so the browser asks no permission first (no preflight).
-     Read the normal way it resolves with the reply as an object, or null if the reply was not JSON.
-     Sent blind (no-cors) it resolves if the request got through at all; the reply cannot be read. */
-  function post(body, blind) {
+     It resolves with the reply as an object, or null if the reply was not JSON. */
+  function post(body) {
     var ctrl = window.AbortController ? new AbortController() : null;
     var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, SEND_TIMEOUT) : 0;
     var opts = { method: "POST", body: body, headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow", credentials: "omit", cache: "no-store" };
     var p;
     function done(v) { clearTimeout(timer); return v; }
     function failed(err) { clearTimeout(timer); throw err; }
-    if (blind) opts.mode = "no-cors";
     if (ctrl) opts.signal = ctrl.signal;
     try { p = fetch(ENDPOINT, opts); } catch (e) { p = Promise.reject(e); }
-    if (blind) return p.then(function () { return done(true); }, failed);
     return p.then(function (res) { return res.text(); }).then(function (text) {
       var reply = null;
       try { reply = JSON.parse(text); } catch (e) {}
@@ -772,8 +769,8 @@ button{-webkit-appearance:none;appearance:none}
     }, failed);
   }
   /* Sends this person's record: once, then up to three more goes after a wait if no "ok" came back.
-     If no reply could ever be read, one last blind go: if that gets through, the record counts as sent.
-     If the other end answered and said no, there is no blind go, because it would hide the refusal.
+     Only a reply that says "ok" counts as sent. With no such reply the visitor sees "could not be sent"
+     and can try again, so a lost record is never shown as done.
      The same record may arrive more than once; the receiving script keeps one row per id. */
   var sending = false;
   function send() {
@@ -794,11 +791,10 @@ button{-webkit-appearance:none;appearance:none}
     }
     function again() {
       if (retries < RETRY_WAITS.length) { setTimeout(attempt, RETRY_WAITS[retries++]); return; }
-      if (heard) { giveUp(heard); return; }
-      post(body, true).then(function () { sent("unconfirmed"); }, function () { giveUp("offline"); });
+      giveUp(heard || "offline");
     }
     function attempt() {
-      post(body, false).then(function (reply) {
+      post(body).then(function (reply) {
         if (reply && reply.ok === true) { sent("confirmed"); return; }
         if (reply && reply.ok === false) {
           said = clip(reply.reason, 80);
@@ -825,8 +821,8 @@ button{-webkit-appearance:none;appearance:none}
     clockOff();
     var here = platform() === "other" ? "device" : "phone";
     var why = kind === "refused" ? "They were not accepted. Tell " + OWNER + ", then try again later."
-      : kind === "busy" ? "The service is busy. Wait a minute, then try again."
-      : "Check your connection, then try again.";
+      : kind === "busy" ? "The service is busy. Wait a minute, then try again. If it keeps failing, tell " + OWNER + "."
+      : "Check your connection, then try again. If it keeps failing, tell " + OWNER + ".";
     var title = el("h1", { tabindex: "-1", text: "Your scores could not be sent" });
     var btn = el("button", { class: "btn primary", id: "retry", type: "button", text: "Try again" });
     btn.addEventListener("click", function () { if (!tooSoon()) resumeSend(); });
@@ -851,8 +847,7 @@ button{-webkit-appearance:none;appearance:none}
       el("div", { class: "body" }, title,
         PREVIEW ? null : el("p", { class: "lede", id: "gone", text: "Your scores have gone to " + OWNER + "." }),
         PREVIEW ? el("p", { class: "note", id: "preview", text: "Preview: answers are not being sent" }) : null,
-        TEST && !PREVIEW ? el("p", { class: "note", id: "how", text: state.sent_via === "confirmed"
-          ? "Test: the save was confirmed." : "Test: sent, but no reply could be read. Check that the row arrived." }) : null),
+        TEST && !PREVIEW ? el("p", { class: "note", id: "how", text: "Test: the save was confirmed." }) : null),
       again ? el("div", { class: "foot" }, again) : null), title);
     say("Done. Thank you.");
   }
